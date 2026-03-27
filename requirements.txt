@@ -1,0 +1,85 @@
+import gradio as gr
+import numpy as np
+import faiss
+import pandas as pd
+from sentence_transformers import SentenceTransformer
+
+# -----------------------------
+# Load Saved Data
+# -----------------------------
+try:
+    movies = pd.read_pickle("movies.pkl")
+    embeddings = np.load("movie_embeddings.npy")
+    index = faiss.read_index("movie_index.faiss")
+except Exception as e:
+    raise RuntimeError("Error loading saved files. Make sure all files are uploaded.") from e
+
+# -----------------------------
+# Load Pretrained Embedding Model
+# -----------------------------
+model = SentenceTransformer("all-MiniLM-L6-v2")
+
+# -----------------------------
+# Recommendation Function
+# -----------------------------
+def recommend(user_query, top_k=5):
+    if not user_query.strip():
+        return "Please enter a movie description."
+
+    # Convert user query to embedding
+    query_vector = model.encode([user_query])
+
+    # Search FAISS index
+    D, I = index.search(query_vector, top_k)
+
+    results = []
+
+    for idx in I[0]:
+        movie = movies.iloc[idx]
+
+        title = movie.get("title", "Unknown Title")
+        overview = movie.get("overview", "No description available.")
+        rating = movie.get("vote_average", "N/A")
+
+        result_text = f"""
+🎬 Title: {title}
+⭐ Rating: {rating}
+📝 Overview: {overview}
+"""
+        results.append(result_text)
+
+    return "\n\n".join(results)
+
+
+# -----------------------------
+# Gradio Interface
+# -----------------------------
+with gr.Blocks(theme=gr.themes.Soft()) as demo:
+    gr.Markdown("# 🎬 LLM Movie Recommendation System")
+    gr.Markdown("Describe the type of movie you want, and get smart recommendations.")
+
+    with gr.Row():
+        user_input = gr.Textbox(
+            label="Movie Description",
+            placeholder="Example: emotional romantic movie with sad ending",
+        )
+
+    top_k_slider = gr.Slider(
+        minimum=1,
+        maximum=10,
+        value=5,
+        step=1,
+        label="Number of Recommendations"
+    )
+
+    output = gr.Textbox(label="Recommended Movies", lines=20)
+
+    submit_btn = gr.Button("Recommend")
+
+    submit_btn.click(
+        fn=recommend,
+        inputs=[user_input, top_k_slider],
+        outputs=output
+    )
+
+demo.launch()
